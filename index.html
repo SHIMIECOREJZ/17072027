@@ -94,7 +94,7 @@
   @keyframes fade{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:none;}}
   .answer-field{
     width:100%;min-height:92px;margin:14px 0;padding:14px;border:1px dashed var(--gold-light);
-    background:var(--cream);font-family:'Georgia',serif;font-size:15px;color:var(--ink);resize:none;
+    background:var(--cream);font-family:'Georgia',serif;font-size:16px;color:var(--ink);resize:none;
   }
   .btn-copy{
     display:block;width:100%;padding:13px;background:var(--paper);color:var(--gold);cursor:pointer;
@@ -193,7 +193,7 @@
     var t = document.getElementById('toast');
     t.textContent = msg; t.classList.add('show');
     clearTimeout(t._tm);
-    t._tm = setTimeout(function(){ t.classList.remove('show'); }, 5000);
+    t._tm = setTimeout(function(){ t.classList.remove('show'); }, 6000);
   }
 
   document.getElementById('makeBtn').addEventListener('click', function(){
@@ -212,27 +212,88 @@
     document.getElementById('result').scrollIntoView({behavior:'smooth', block:'nearest'});
   });
 
-  function fallbackCopy(text){
-    var ta = document.getElementById('answerField');
-    ta.removeAttribute('readonly');
-    ta.select(); ta.setSelectionRange(0, ta.value.length);
+  /* Запасной способ копирования с поддержкой iOS Safari.
+     На iPhone буфер срабатывает только если: элемент без readonly,
+     contentEditable = true, а выделение сделано через Range ДО setSelectionRange. */
+  function copyText(text){
+    /* сначала пробуем современный API (работает на https и в свежих Safari) */
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      try {
+        navigator.clipboard.writeText(text);
+        return true; /* не ждём промис: при неудаче ниже есть ручной путь */
+      } catch(e){}
+    }
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly','');
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px;';
+    document.body.appendChild(ta);
+    var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+                (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     var ok = false;
+    var sel = window.getSelection();
+    if(isIOS){
+      ta.focus();
+      ta.contentEditable = true;
+      ta.readOnly = false;
+      var range = document.createRange();
+      range.selectNodeContents(ta);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      ta.setSelectionRange(0, text.length);
+    } else {
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+    }
     try { ok = document.execCommand('copy'); } catch(e){}
-    ta.setAttribute('readonly','readonly');
-    window.getSelection().removeAllRanges();
+    ta.contentEditable = false;
+    ta.readOnly = true;
+    sel.removeAllRanges();
+    document.body.removeChild(ta);
     return ok;
   }
 
+  /* Выделяем видимое поле, чтобы iOS показал родное меню «Копировать» */
+  function selectVisibleField(){
+    var f = document.getElementById('answerField');
+    f.removeAttribute('readonly');
+    f.focus();
+    f.select();
+    f.setSelectionRange(0, f.value.length);
+    return f;
+  }
+
+  function markCopied(btn){
+    btn.textContent = "Скопировано \u2713";
+    setTimeout(function(){ btn.textContent = "Скопировать текст"; }, 2500);
+  }
+
+  function manualHint(){
+    toast('Не скопировалось автоматически: удерживайте палец на тексте в поле, нажмите «Выбрать всё», затем «Копировать»');
+  }
+
   document.getElementById('copyBtn').addEventListener('click', function(){
-    var btn = this, text = answer;
-    function done(){ btn.textContent = "Скопировано ✓"; setTimeout(function(){ btn.textContent = "Скопировать текст"; }, 2500); }
-    function fail(){ toast('Выделите текст в поле выше и скопируйте вручную'); }
-    if(navigator.clipboard && navigator.clipboard.writeText){
-      navigator.clipboard.writeText(text).then(done, function(){ fallbackCopy(text) ? done() : fail(); });
-    } else {
-      fallbackCopy(text) ? done() : fail();
-    }
+    var btn = this;
+    if(answer && copyText(answer)){ markCopied(btn); }
+    else { selectVisibleField(); manualHint(); }
   });
+
+  /* Кнопки MAX и ВК сами копируют текст, потом открывают чат */
+  function sendHandler(e){
+    if(!answer){ return; } /* href не задан — просто уходим */
+    var link = this;
+    if(copyText(answer)){
+      toast('Текст скопирован \u2014 вставьте его в чат и отправьте');
+    } else {
+      /* копия не удалась: не уводим со страницы, даём скопировать вручную */
+      e.preventDefault();
+      selectVisibleField();
+      manualHint();
+      return;
+    }
+    /* навигация по ссылке происходит сразу после обработчика */
+  }
+  document.getElementById('sendMax').addEventListener('click', sendHandler);
+  document.getElementById('sendVk').addEventListener('click', sendHandler);
 </script>
-</body>
-</html>
